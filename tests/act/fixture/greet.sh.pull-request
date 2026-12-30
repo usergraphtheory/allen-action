@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Print a greeting.
+set -euo pipefail
+
+name="${1:-world}"
+if [ $# -gt 1 ]; then
+  name=$(echo $@)
+fi
+echo "Hello, ${name}!"

@@ -1,0 +1,196 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lint:
+    name: Format, lint and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Lint with the oldest toolchain the workspace supports (rust-version in
+      # Cargo.toml). Lints then stay the same from one day to the next, and a
+      # newer language feature cannot slip in unnoticed.
+      - name: Install the minimum supported toolchain
+        run: |
+          msrv="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          rustup toolchain install "$msrv" --profile minimal --component clippy,rustfmt
+          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- --deny warnings
+
+      - name: Documentation
+        env:
+          RUSTDOCFLAGS: --deny warnings
+        run: cargo doc --workspace --no-deps --locked
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # The action itself, on a real runner, with the binary the tests just
+      # built. The built-in mock answers, so no key is used and nothing is
+      # spent.
+      - name: Run the action
+        id: agent
+        uses: ./
+        with:
+          binary-path: target/debug/allen-action
+          mock-scenario: tests/act/scenarios/hello.yml
+          prompt: Say hello.
+
+      - name: Check the outputs
+        env:
+          RESULT: ${{ steps.agent.outputs.result }}
+          SUCCESS: ${{ steps.agent.outputs.success }}
+          STOP_REASON: ${{ steps.agent.outputs.stop-reason }}
+          RESULT_FILE: ${{ steps.agent.outputs.result-file }}
+        run: |
+          set -x
+          test "$RESULT" = "Hello from the mock."
+          test "$SUCCESS" = true
+          test "$STOP_REASON" = completed
+          test "$(cat "$RESULT_FILE")" = "Hello from the mock."
+
+  from-source:
+    name: Action built from source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # What a job gets when it uses a commit no release was built from.
+      - name: Run the action
+        id: agent
+        uses: ./
+        with:
+          build-from-source: always
+          mock-scenario: tests/act/scenarios/hello.yml
+          prompt: Say hello.
+
+      - name: Check the outputs
+        env:
+          RESULT: ${{ steps.agent.outputs.result }}
+        run: test "$RESULT" = "Hello from the mock."
+
+  scripts:
+    name: Scripts and workflows
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the shell scripts
+        run: shellcheck scripts/*.sh tests/act/*.sh tests/act/fake-gh tests/act/fixture/*.sh
+
+      - name: Check the workflows and examples
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/actionlint.tar.gz" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/actionlint.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml examples/*.yml tests/act/workflows/*.yml
+
+  licenses:
+    name: Dependency licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-about
+        env:
+          CARGO_ABOUT_VERSION: 0.9.3
+          CARGO_ABOUT_SHA256: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
+        run: |
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/cargo-about.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-about/releases/download/${CARGO_ABOUT_VERSION}/cargo-about-${CARGO_ABOUT_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${CARGO_ABOUT_SHA256}  ${RUNNER_TEMP}/cargo-about.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/cargo-about"
+          tar -xzf "$RUNNER_TEMP/cargo-about.tar.gz" -C "$RUNNER_TEMP/cargo-about" --strip-components 1
+          echo "$RUNNER_TEMP/cargo-about" >> "$GITHUB_PATH"
+
+      # A release ships this list with every binary. Building it here means a
+      # dependency under a license about.toml does not accept fails the pull
+      # request that adds it, not the release.
+      - name: Check the licenses of the crates in the binary
+        run: scripts/third-party-licenses.sh "$RUNNER_TEMP/THIRD-PARTY-LICENSES.md"
+
+  simulator:
+    name: Runner simulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install act
+        env:
+          ACT_VERSION: 0.2.99
+          ACT_SHA256: 244abf6b011257ae959be907d618a8243863991020190c9107e151b545e32cdd
+        run: |
+          curl --fail --silent --show-error --location \
+            --output "$RUNNER_TEMP/act.tar.gz" \
+            "https://github.com/nektos/act/releases/download/v${ACT_VERSION}/act_Linux_x86_64.tar.gz"
+          echo "${ACT_SHA256}  ${RUNNER_TEMP}/act.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/act"
+          tar -xzf "$RUNNER_TEMP/act.tar.gz" -C "$RUNNER_TEMP/act" act
+          echo "$RUNNER_TEMP/act" >> "$GITHUB_PATH"
+
+      # Installs the action from a release archive and runs it, and the
+      # examples, in runner containers against an OpenRouter mock.
+      - name: Run the action in runner containers
+        run: tests/act/run.sh

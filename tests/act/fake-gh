@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# A stand-in for the gh CLI in the runner tests.
+#
+# It records every call under /fake-gh, which tests/act/run.sh mounts into the
+# job container: one line of arguments per call in calls.log, and a copy of any
+# --body-file in body-<n>.md. It never talks to GitHub.
+set -euo pipefail
+
+store=/fake-gh
+touch "${store}/calls.log"
+count=$(($(wc -l <"${store}/calls.log") + 1))
+
+line="token=$([ -n "${GH_TOKEN:-}" ] && echo set || echo unset)"
+previous=""
+for argument in "$@"; do
+  line="${line} [${argument}]"
+  if [ "${previous}" = "--body-file" ] || [ "${previous}" = "-F" ]; then
+    cp "${argument}" "${store}/body-${count}.md"
+  fi
+  previous="${argument}"
+done
+printf '%s\n' "${line}" >>"${store}/calls.log"
+
+if [ "${1:-} ${2:-}" = "pr create" ]; then
+  echo "https://github.com/${GITHUB_REPOSITORY:-octo-org/greeter}/pull/8"
+fi

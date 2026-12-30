@@ -1,0 +1,190 @@
+# Jobs that tests/act/run.sh runs one at a time in a runner container. They
+# use the action the way another repository would, by name and version, and
+# talk to an OpenRouter mock on the host instead of the real API.
+name: selftest
+
+on: [push]
+
+permissions:
+  contents: read
+
+jobs:
+  # Install from a release, run under a routing policy, then run again.
+  routed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: agent
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          openrouter-base-url: ${{ vars.MOCK_BASE_URL }}
+          release-base-url: ${{ vars.RELEASE_BASE_URL }}
+          model: anthropic/claude-sonnet-5.5
+          provider-order: anthropic, amazon-bedrock
+          allow-fallbacks: "false"
+          zero-data-retention: "true"
+          thinking: low
+          max-output-tokens: "2048"
+          prompt: What does this project do? Read the README first.
+
+      - name: The outputs describe the run
+        env:
+          RESULT: ${{ steps.agent.outputs.result }}
+          RESULT_FILE: ${{ steps.agent.outputs.result-file }}
+          EVENTS_FILE: ${{ steps.agent.outputs.events-file }}
+          TRAJECTORY_FILE: ${{ steps.agent.outputs.trajectory-file }}
+          OUTPUT_DIR: ${{ steps.agent.outputs.output-dir }}
+        run: |
+          set -x
+          test "$RESULT" = "It prints a greeting."
+          test "$(cat "$RESULT_FILE")" = "It prints a greeting."
+          test "${{ steps.agent.outputs.success }}" = true
+          test "${{ steps.agent.outputs.stop-reason }}" = completed
+          test "${{ steps.agent.outputs.turns }}" = 2
+          test "${{ steps.agent.outputs.tool-calls }}" = 1
+          test "${{ steps.agent.outputs.cost-usd }}" = 0.008700
+          test "${{ steps.agent.outputs.input-tokens }}" = 1600
+          test "${{ steps.agent.outputs.cached-input-tokens }}" = 1100
+          test "${{ steps.agent.outputs.output-tokens }}" = 32
+          test "${{ steps.agent.outputs.model }}" = anthropic/claude-sonnet-5.5
+          test -n "${{ steps.agent.outputs.session-id }}"
+          test -n "${{ steps.agent.outputs.version }}"
+          test "$(dirname "$RESULT_FILE")" = "$OUTPUT_DIR"
+          jq --exit-status --slurp 'map(.event) | index("tool_finished")' "$EVENTS_FILE"
+          jq --exit-status '.schema_version | startswith("ATIF")' "$TRAJECTORY_FILE"
+
+      - id: again
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          openrouter-base-url: ${{ vars.MOCK_BASE_URL }}
+          release-base-url: ${{ vars.RELEASE_BASE_URL }}
+          model: anthropic/claude-sonnet-5.5
+          tools: none
+          github-context: "false"
+          prompt: Say that again.
+
+      - name: The second run has outputs of its own
+        run: |
+          set -x
+          test "${{ steps.again.outputs.result }}" = "It prints a greeting, as I said."
+          test "${{ steps.again.outputs.turns }}" = 1
+          test "${{ steps.again.outputs.output-dir }}" != "${{ steps.agent.outputs.output-dir }}"
+
+  # No key and no network: replay a scenario with the built-in mock, using a
+  # binary the workflow supplies.
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: agent
+        uses: usergraphtheory/allen-action@v0
+        with:
+          binary-path: /opt/allen-action-under-test/allen-action
+          mock-scenario: .github/allen/hello.yml
+          prompt: Say hello.
+
+      - run: |
+          set -x
+          test "${{ steps.agent.outputs.result }}" = "Hello from the mock."
+          test "${{ steps.agent.outputs.model }}" = mock/scripted
+
+  # A step that fails must say why in its outputs and must not hide the failure.
+  failures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: wrong-key
+        continue-on-error: true
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: not-the-key-the-mock-expects
+          openrouter-base-url: ${{ vars.MOCK_BASE_URL }}
+          release-base-url: ${{ vars.RELEASE_BASE_URL }}
+          model: anthropic/claude-sonnet-5.5
+          prompt: Say hello.
+
+      - id: guarded
+        continue-on-error: true
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          openrouter-base-url: ${{ vars.MOCK_BASE_URL }}
+          release-base-url: ${{ vars.RELEASE_BASE_URL }}
+          model: anthropic/claude-sonnet-5.5
+          tools: coding
+          approvals: fail
+          prompt: Publish the branch.
+
+      - id: no-prompt
+        continue-on-error: true
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          openrouter-base-url: ${{ vars.MOCK_BASE_URL }}
+          release-base-url: ${{ vars.RELEASE_BASE_URL }}
+          model: anthropic/claude-sonnet-5.5
+
+      - name: Each step failed for its own reason
+        run: |
+          set -x
+          test "${{ steps.wrong-key.outcome }}" = failure
+          test "${{ steps.wrong-key.outputs.success }}" = false
+          test "${{ steps.wrong-key.outputs.stop-reason }}" = provider_fatal_error
+          test "${{ steps.guarded.outcome }}" = failure
+          test "${{ steps.guarded.outputs.success }}" = false
+          test "${{ steps.guarded.outputs.stop-reason }}" = approval_denied
+          test ! -e should-not-exist
+          test "${{ steps.no-prompt.outcome }}" = failure
+          test "${{ steps.no-prompt.outputs.success }}" = false
+
+  # Text the agent reads or writes must never act as a workflow command.
+  hostile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: agent
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          openrouter-base-url: ${{ vars.MOCK_BASE_URL }}
+          release-base-url: ${{ vars.RELEASE_BASE_URL }}
+          model: anthropic/claude-sonnet-5.5
+          line-numbers: "false"
+          prompt: What is in hostile.txt?
+
+      - name: The outputs are the agent's, not the file's
+        env:
+          RESULT: ${{ steps.agent.outputs.result }}
+          STOP_REASON: ${{ steps.agent.outputs.stop-reason }}
+        run: |
+          expected="$(printf 'It holds workflow commands.\n::error::forged-by-answer')"
+          [ "$RESULT" = "$expected" ]
+          [ "$STOP_REASON" = completed ]
+          # A forged mask would have replaced this word in the log.
+          echo "greeting is still printed"
+
+  # A release asset that does not match its checksum must never run.
+  tampered:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: agent
+        continue-on-error: true
+        uses: usergraphtheory/allen-action@v0
+        with:
+          release-base-url: ${{ vars.TAMPERED_RELEASE_BASE_URL }}
+          mock-scenario: .github/allen/hello.yml
+          prompt: Say hello.
+
+      - run: |
+          set -x
+          test "${{ steps.agent.outcome }}" = failure
+          test -z "${{ steps.agent.outputs.result }}"
+          test -z "$(find "$RUNNER_TOOL_CACHE/allen-action" -type f 2>/dev/null)"

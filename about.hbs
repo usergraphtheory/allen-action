@@ -1,0 +1,21 @@
+# Third-party licenses
+
+The `allen-action` binary is built from the open-source crates listed here.
+Each section names the crates that are used under the license text below it.
+
+{{#each overview}}
+- {{{name}}}: {{count}}
+{{/each}}
+
+{{#each licenses}}
+## {{{name}}}
+
+{{#each used_by}}
+- [{{{crate.name}}} {{{crate.version}}}]({{#if crate.repository}}{{{crate.repository}}}{{else}}https://crates.io/crates/{{{crate.name}}}{{/if}})
+{{/each}}
+
+````text
+{{{text}}}
+````
+
+{{/each}}

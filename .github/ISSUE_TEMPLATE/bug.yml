@@ -1,0 +1,49 @@
+name: Bug
+description: The action, the mock or an example does something it should not.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Security problems do not go here. Report them privately: see SECURITY.md.
+        Before you paste a log, check that it holds no key or token.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: step
+    attributes:
+      label: The step that uses the action
+      description: The `uses:` and `with:` of the step, and the job's `permissions:`.
+      render: yaml
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version and runner
+      description: The ref after `@`, the `version` output if you have it, and the runner label.
+      placeholder: "v0.1.0, ubuntu-latest"
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      placeholder: "anthropic/claude-sonnet-5.5, or mock-scenario"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log of the step
+      description: The `stop-reason` output and the lines around the error are usually enough.
+      render: text

@@ -1,0 +1,12 @@
+{
+  "inputs": {
+    "task": "Add a --shout flag to greet.sh\n\nIt should print the greeting in capitals."
+  },
+  "ref": "refs/heads/main",
+  "repository": {
+    "full_name": "octo-org/greeter",
+    "name": "greeter",
+    "default_branch": "main",
+    "owner": { "login": "octo-org" }
+  }
+}

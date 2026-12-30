@@ -1,0 +1,87 @@
+# Run the action against the real OpenRouter API. Nothing else in this
+# repository does: every automated test talks to a mock.
+#
+# Started by hand, from the Actions tab. Needs the repository secret
+# OPENROUTER_API_KEY. The two runs together are capped at 20 cents.
+name: Live check
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: OpenRouter model slug. The model must support tool calling.
+        required: true
+        default: anthropic/claude-sonnet-5.5
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Live check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Build the binary from this commit
+        run: cargo build --release --locked --package allen-action
+
+      # A tool call, a tool result and an answer, over the real streaming API.
+      - name: Read a file and answer
+        id: read
+        uses: ./
+        with:
+          binary-path: target/release/allen-action
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          model: ${{ inputs.model }}
+          max-turns: "6"
+          max-usd: "0.10"
+          timeout-minutes: "5"
+          prompt: >-
+            Read the file Cargo.toml and answer with the value of `version`
+            in its [workspace.package] table, and nothing else.
+
+      - name: The answer is the version in Cargo.toml
+        env:
+          RESULT: ${{ steps.read.outputs.result }}
+          COST: ${{ steps.read.outputs.cost-usd }}
+          TOOL_CALLS: ${{ steps.read.outputs.tool-calls }}
+        run: |
+          version="$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' Cargo.toml)"
+          echo "answer: ${RESULT}; cost: \$${COST}; tool calls: ${TOOL_CALLS}"
+          grep --quiet --fixed-strings "$version" <<<"$RESULT"
+          test "$TOOL_CALLS" -ge 1
+          if [ "$COST" = 0.000000 ]; then
+            echo "::warning::OpenRouter reported no cost for this run. Expect that from a free model only."
+          fi
+
+      # A routing policy and a structured answer, as the real API takes them.
+      - name: Answer with JSON under a routing policy
+        id: routed
+        uses: ./
+        with:
+          binary-path: target/release/allen-action
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          model: ${{ inputs.model }}
+          tools: none
+          provider-sort: price
+          json-required-keys: language, edition
+          max-turns: "4"
+          max-usd: "0.10"
+          timeout-minutes: "5"
+          prompt: >-
+            Answer with a JSON object with two keys: "language", the string
+            "rust", and "edition", the number 2024.
+
+      - name: The JSON has the keys that were asked for
+        env:
+          JSON: ${{ steps.routed.outputs.json }}
+        run: |
+          echo "$JSON"
+          test "$(jq --raw-output '.language | ascii_downcase' <<<"$JSON")" = rust
+          test "$(jq --raw-output '.edition' <<<"$JSON")" = 2024

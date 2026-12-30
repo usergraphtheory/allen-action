@@ -1,0 +1,40 @@
+description: >-
+  Two runs in one job. The first reads the README under a routing policy; the
+  second finds the binary in the tool cache.
+provider: Anthropic
+turns:
+  - expect:
+      model: anthropic/claude-sonnet-5.5
+      last_message_role: user
+      last_message_contains:
+        - What does this project do?
+        - "<github_context>"
+        - "repository: octo-org/greeter"
+      system_contains:
+        - Running in GitHub Actions
+        - "Run `./test.sh` after you change `greet.sh`."
+      tools_include: [read, ls, find, grep]
+      tools_exclude: [bash, write, edit, git_read, github_read, web_fetch, todo]
+      body:
+        stream: true
+        max_tokens: 2048
+        reasoning: { effort: low }
+        provider:
+          order: [anthropic, amazon-bedrock]
+          allow_fallbacks: false
+          zdr: true
+          data_collection: deny
+    tool_calls:
+      - name: read
+        arguments: { path: README.md }
+    usage: { prompt_tokens: 1200, completion_tokens: 20, cost: 0.0039 }
+  - expect:
+      last_message_role: tool
+      last_message_contains: ["A tiny greeting script."]
+      no_message_contains: ["sk-or-v1-"]
+    text: It prints a greeting.
+    usage: { prompt_tokens: 1500, completion_tokens: 12, cached_tokens: 1100, cost: 0.0048 }
+  - expect:
+      last_message_contains: ["Say that again."]
+      body_absent: [provider, reasoning, max_tokens]
+    text: It prints a greeting, as I said.

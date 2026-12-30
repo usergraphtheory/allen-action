@@ -1,0 +1,27 @@
+name: Feature
+description: Something the action should be able to do.
+title: "feature: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: workflow
+    attributes:
+      label: The workflow you are trying to build
+      description: What starts it, what the agent should do, and what should happen with its answer.
+    validations:
+      required: true
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is in the way
+      description: The input, output or tool that is missing, or the behaviour that does not fit.
+    validations:
+      required: true
+  - type: textarea
+    id: risk
+    attributes:
+      label: What it would let a misled agent do
+      description: >-
+        New tools and wider defaults change what an agent can do when a file,
+        an issue or a pull request talks it into something. Say what you think
+        the worst case is.

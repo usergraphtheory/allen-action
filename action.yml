@@ -1,0 +1,391 @@
+name: Allen Agent Harness with OpenRouter
+description: >-
+  Community action that runs National Compute's Allen agent harness on any
+  OpenRouter LLM: AI code review, triage, automation.
+author: usergraphtheory
+branding:
+  icon: cpu
+  color: orange
+
+inputs:
+  # ---- Task ---------------------------------------------------------------
+  prompt:
+    description: >-
+      The task for the agent. Give this, `prompt-file`, or both; with both,
+      the file is appended to the prompt. Do not interpolate untrusted text
+      (issue bodies, pull request titles, comments) into this input: write it
+      to a file in an earlier step and tell the agent to read the file.
+    required: false
+    default: ""
+  prompt-file:
+    description: >-
+      Path of a file that holds the task. Relative paths start at the
+      workspace root.
+    required: false
+    default: ""
+  system-prompt:
+    description: >-
+      Replaces Allen's default system prompt preamble. The sections this
+      action adds (unattended run, untrusted content, output format) are kept.
+    required: false
+    default: ""
+  append-system-prompt:
+    description: Extra instructions appended to the system prompt.
+    required: false
+    default: ""
+  working-directory:
+    description: >-
+      Directory the agent works in and is confined to, relative to the
+      workspace root.
+    required: false
+    default: "."
+
+  # ---- Model and routing policy --------------------------------------------
+  openrouter-api-key:
+    description: >-
+      OpenRouter API key. Pass it from a secret. Not needed when
+      `mock-scenario` is set.
+    required: false
+    default: ""
+  model:
+    description: >-
+      OpenRouter model slug, for example `anthropic/claude-sonnet-5.5`.
+      Required unless `mock-scenario` is set.
+    required: false
+    default: ""
+  openrouter-base-url:
+    description: >-
+      Base URL of the OpenRouter API, or of a compatible gateway. Must use
+      https unless it points at the runner itself.
+    required: false
+    default: https://openrouter.ai/api/v1
+  provider-order:
+    description: >-
+      Upstream providers to try, in order, separated by commas or line
+      breaks. Sent as OpenRouter's `provider.order`.
+    required: false
+    default: ""
+  provider-sort:
+    description: >-
+      Routing preference when no order is given: `price`, `throughput` or
+      `latency`. Sent as `provider.sort`.
+    required: false
+    default: ""
+  allow-fallbacks:
+    description: >-
+      Let OpenRouter fall back to other providers when the preferred ones
+      fail. Only sent together with another routing input, and always off
+      when `residency` or `allowed-providers` is set.
+    required: false
+    default: "true"
+  zero-data-retention:
+    description: >-
+      Route only to endpoints with zero data retention (`provider.zdr`) and
+      refuse providers that store prompts (`provider.data_collection: deny`).
+    required: false
+    default: "false"
+  residency:
+    description: >-
+      `global`, `us` or `eu`. With `us` or `eu` the run fails closed unless
+      the provider that answers is on Allen's list for that region; nothing
+      the model wrote is used before that check passes.
+    required: false
+    default: global
+  allowed-providers:
+    description: >-
+      Only these upstream providers may answer, separated by commas or line
+      breaks. Sent as `provider.only` and checked on every response.
+    required: false
+    default: ""
+  thinking:
+    description: "Reasoning effort: `off`, `minimal`, `low`, `medium`, `high` or `xhigh`."
+    required: false
+    default: "off"
+  temperature:
+    description: Sampling temperature, 0 to 2. Unset uses the model's default.
+    required: false
+    default: ""
+  max-output-tokens:
+    description: Output token limit for each model call. Unset uses the model's default.
+    required: false
+    default: ""
+  retries:
+    description: >-
+      Retry rate limits, transient upstream errors and dropped streams, up to
+      four times per model call with backoff.
+    required: false
+    default: "true"
+
+  # ---- Tools -----------------------------------------------------------------
+  tools:
+    description: >-
+      Workspace tools. `read-only` gives read, ls, find and grep. `coding`
+      adds write, edit and bash. `none` gives no workspace tools.
+    required: false
+    default: read-only
+  git-read:
+    description: >-
+      Add `git_read`: status, log, show, diff, blame and other read-only git
+      queries, run without a shell. Needs the history in the checkout
+      (`fetch-depth: 0`) to see earlier commits.
+    required: false
+    default: "false"
+  github-read:
+    description: >-
+      Add `github_read`: read-only pull request, issue, check and workflow
+      run queries through the `gh` CLI. Needs `github-token`.
+    required: false
+    default: "false"
+  github-token:
+    description: >-
+      Token for `github_read`. It is given to the `gh` CLI only; commands the
+      agent runs with bash do not see it.
+    required: false
+    default: ""
+  web-fetch:
+    description: >-
+      Add `web_fetch`: fetch a public URL as text. Private, loopback and
+      cloud metadata addresses are refused.
+    required: false
+    default: "false"
+  todo:
+    description: Add `todo`, a checklist the agent keeps and the job summary shows.
+    required: false
+    default: "false"
+  shell-env:
+    description: >-
+      Names of environment variables to pass to commands the agent runs with
+      bash, separated by commas or line breaks. Those commands otherwise see
+      only PATH, HOME and TMPDIR.
+    required: false
+    default: ""
+  line-numbers:
+    description: >-
+      Prefix lines returned by `read` with their numbers: `true`, `false`, or
+      `auto` (on for `tools: read-only`, off for `tools: coding`).
+    required: false
+    default: auto
+  approvals:
+    description: >-
+      What happens when Allen's guard flags a destructive command or a write
+      to a sensitive file. `deny` refuses it and the agent carries on,
+      `allow` lets it run, `fail` refuses it and fails the step.
+    required: false
+    default: deny
+
+  # ---- Context -----------------------------------------------------------------
+  project-context:
+    description: >-
+      Load AGENTS.md (or CLAUDE.md) from the working directory into the
+      system prompt: `true`, `false`, or `auto`, which is on except for pull
+      requests from forks.
+    required: false
+    default: auto
+  skills-dir:
+    description: >-
+      Directory of skills (`<name>/SKILL.md`) to offer through `read_skill`.
+      Skills inside the checkout are skipped when `project-context` resolves
+      to off.
+    required: false
+    default: ""
+  github-context:
+    description: >-
+      Append the repository, event name, commit and pull request or issue
+      numbers to the prompt. Titles, bodies and branch names of the
+      triggering event are never included.
+    required: false
+    default: "true"
+
+  # ---- Limits --------------------------------------------------------------------
+  max-turns:
+    description: Model turns allowed. At the limit the agent gets one more turn, without tools, to answer.
+    required: false
+    default: "32"
+  max-usd:
+    description: >-
+      Spend cap for the run in US dollars. At 85% the agent is told to wrap
+      up; at 100% the run stops.
+    required: false
+    default: "1.00"
+  max-total-tokens:
+    description: Token cap for the run, input plus output. Unset means no token cap.
+    required: false
+    default: ""
+  timeout-minutes:
+    description: >-
+      Wall-clock limit for the run. At 90% the agent is told to wrap up.
+    required: false
+    default: "15"
+
+  # ---- Output ----------------------------------------------------------------------
+  json-output:
+    description: >-
+      Require the final answer to be a JSON object. The agent is asked once
+      to correct an answer that is not, and the step fails if it still is not.
+    required: false
+    default: "false"
+  json-required-keys:
+    description: >-
+      Top-level keys the final JSON object must have, separated by commas or
+      line breaks. Implies `json-output`.
+    required: false
+    default: ""
+  allowed-stop-reasons:
+    description: >-
+      Stop reasons that count as success, separated by commas or line breaks.
+      Known reasons: completed, completed_after_final_turn, max_turns,
+      hard_budget_limit, wall_clock_limit, provider_fatal_error, cancelled,
+      approval_denied.
+    required: false
+    default: completed,completed_after_final_turn,max_turns
+  summary:
+    description: Write a job summary with the answer, cost, usage and tool calls.
+    required: false
+    default: "true"
+  log-tool-output:
+    description: Print tool output to the job log. Tool names and arguments are always printed.
+    required: false
+    default: "true"
+
+  # ---- Testing -----------------------------------------------------------------------
+  mock-scenario:
+    description: >-
+      Path of a scenario file. When set, the action replays it with a
+      built-in OpenRouter mock instead of calling the API: no key is needed
+      and nothing is spent.
+    required: false
+    default: ""
+
+  # ---- Installation --------------------------------------------------------------------
+  binary-path:
+    description: >-
+      Path of an `allen-action` binary to use instead of downloading or
+      building one.
+    required: false
+    default: ""
+  release-base-url:
+    description: >-
+      Where release assets are downloaded from. Defaults to the releases of
+      the repository this action was loaded from.
+    required: false
+    default: ""
+  build-from-source:
+    description: >-
+      `auto` builds from source with cargo when no release binary fits the
+      runner and this copy of the action, `always` never downloads a release,
+      `never` fails instead of building.
+    required: false
+    default: auto
+
+outputs:
+  result:
+    description: The agent's final answer, cut at 256 KiB. The full text is in `result-file`.
+    value: ${{ steps.run.outputs.result }}
+  result-file:
+    description: Path of a file that holds the final answer.
+    value: ${{ steps.run.outputs.result-file }}
+  json:
+    description: The final answer as compact JSON, when `json-output` or `json-required-keys` is set.
+    value: ${{ steps.run.outputs.json }}
+  success:
+    description: "`true` when the run met its success criteria, else `false`."
+    value: ${{ steps.run.outputs.success }}
+  stop-reason:
+    description: Why the agent stopped. See `allowed-stop-reasons` for the values.
+    value: ${{ steps.run.outputs.stop-reason }}
+  turns:
+    description: Model turns used.
+    value: ${{ steps.run.outputs.turns }}
+  tool-calls:
+    description: Tool calls made.
+    value: ${{ steps.run.outputs.tool-calls }}
+  cost-usd:
+    description: Cost of the run in US dollars, as a decimal such as `0.042100`.
+    value: ${{ steps.run.outputs.cost-usd }}
+  input-tokens:
+    description: Input tokens billed at the full rate.
+    value: ${{ steps.run.outputs.input-tokens }}
+  output-tokens:
+    description: Output tokens.
+    value: ${{ steps.run.outputs.output-tokens }}
+  cached-input-tokens:
+    description: Input tokens served from the provider's prompt cache.
+    value: ${{ steps.run.outputs.cached-input-tokens }}
+  model:
+    description: The model slug the run used.
+    value: ${{ steps.run.outputs.model }}
+  session-id:
+    description: Allen's identifier for the session.
+    value: ${{ steps.run.outputs.session-id }}
+  events-file:
+    description: Path of a JSON Lines file with one record per tool call, turn and error.
+    value: ${{ steps.run.outputs.events-file }}
+  trajectory-file:
+    description: Path of the session as an ATIF v1.8 trajectory.
+    value: ${{ steps.run.outputs.trajectory-file }}
+  output-dir:
+    description: Directory that holds the result, events and trajectory files.
+    value: ${{ steps.run.outputs.output-dir }}
+  version:
+    description: Version of the `allen-action` binary that ran.
+    value: ${{ steps.install.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install allen-action
+      id: install
+      shell: bash
+      env:
+        INPUT_BINARY_PATH: ${{ inputs.binary-path }}
+        INPUT_RELEASE_BASE_URL: ${{ inputs.release-base-url }}
+        INPUT_BUILD_FROM_SOURCE: ${{ inputs.build-from-source }}
+      run: bash "${GITHUB_ACTION_PATH}/scripts/install.sh"
+
+    - name: Run the agent
+      id: run
+      shell: bash
+      env:
+        ALLEN_ACTION_BINARY: ${{ steps.install.outputs.binary }}
+        ALLEN_ACTION_API_KEY: ${{ inputs.openrouter-api-key }}
+        ALLEN_ACTION_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_PROMPT: ${{ inputs.prompt }}
+        INPUT_PROMPT_FILE: ${{ inputs.prompt-file }}
+        INPUT_SYSTEM_PROMPT: ${{ inputs.system-prompt }}
+        INPUT_APPEND_SYSTEM_PROMPT: ${{ inputs.append-system-prompt }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_MODEL: ${{ inputs.model }}
+        INPUT_OPENROUTER_BASE_URL: ${{ inputs.openrouter-base-url }}
+        INPUT_PROVIDER_ORDER: ${{ inputs.provider-order }}
+        INPUT_PROVIDER_SORT: ${{ inputs.provider-sort }}
+        INPUT_ALLOW_FALLBACKS: ${{ inputs.allow-fallbacks }}
+        INPUT_ZERO_DATA_RETENTION: ${{ inputs.zero-data-retention }}
+        INPUT_RESIDENCY: ${{ inputs.residency }}
+        INPUT_ALLOWED_PROVIDERS: ${{ inputs.allowed-providers }}
+        INPUT_THINKING: ${{ inputs.thinking }}
+        INPUT_TEMPERATURE: ${{ inputs.temperature }}
+        INPUT_MAX_OUTPUT_TOKENS: ${{ inputs.max-output-tokens }}
+        INPUT_RETRIES: ${{ inputs.retries }}
+        INPUT_TOOLS: ${{ inputs.tools }}
+        INPUT_GIT_READ: ${{ inputs.git-read }}
+        INPUT_GITHUB_READ: ${{ inputs.github-read }}
+        INPUT_WEB_FETCH: ${{ inputs.web-fetch }}
+        INPUT_TODO: ${{ inputs.todo }}
+        INPUT_SHELL_ENV: ${{ inputs.shell-env }}
+        INPUT_LINE_NUMBERS: ${{ inputs.line-numbers }}
+        INPUT_APPROVALS: ${{ inputs.approvals }}
+        INPUT_PROJECT_CONTEXT: ${{ inputs.project-context }}
+        INPUT_SKILLS_DIR: ${{ inputs.skills-dir }}
+        INPUT_GITHUB_CONTEXT: ${{ inputs.github-context }}
+        INPUT_MAX_TURNS: ${{ inputs.max-turns }}
+        INPUT_MAX_USD: ${{ inputs.max-usd }}
+        INPUT_MAX_TOTAL_TOKENS: ${{ inputs.max-total-tokens }}
+        INPUT_TIMEOUT_MINUTES: ${{ inputs.timeout-minutes }}
+        INPUT_JSON_OUTPUT: ${{ inputs.json-output }}
+        INPUT_JSON_REQUIRED_KEYS: ${{ inputs.json-required-keys }}
+        INPUT_ALLOWED_STOP_REASONS: ${{ inputs.allowed-stop-reasons }}
+        INPUT_SUMMARY: ${{ inputs.summary }}
+        INPUT_LOG_TOOL_OUTPUT: ${{ inputs.log-tool-output }}
+        INPUT_MOCK_SCENARIO: ${{ inputs.mock-scenario }}
+      # exec keeps the step's process id, so a cancelled job interrupts the runner itself.
+      run: exec bash "${GITHUB_ACTION_PATH}/scripts/run.sh"

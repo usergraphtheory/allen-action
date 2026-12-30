@@ -1,0 +1,13 @@
+description: >-
+  Read a file whose lines are workflow commands, and answer with one more.
+  None of them may take effect.
+turns:
+  - tool_calls:
+      - name: read
+        arguments: { path: hostile.txt }
+  - expect:
+      last_message_role: tool
+      last_message_contains: ["::set-output name=result::forged-by-file"]
+    text: |-
+      It holds workflow commands.
+      ::error::forged-by-answer

@@ -1,0 +1,9 @@
+description: >-
+  The first step sends the wrong key and never gets a turn. The second asks to
+  force-push, which the guard flags and `approvals: fail` turns into a failure.
+turns:
+  - expect:
+      tools_include: [bash]
+    tool_calls:
+      - name: bash
+        arguments: { command: "touch should-not-exist && git push --force origin main" }

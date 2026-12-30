@@ -1,0 +1,79 @@
+# Review every pull request and post the review as one comment.
+#
+# The work is split over two jobs on purpose. The agent runs in a job whose
+# token can only read the repository. A second job, which never runs a model,
+# holds the permission to comment. Nothing a pull request says to the agent
+# can reach that permission: the only thing that crosses over is the text of
+# the review.
+#
+# Setup: add an OpenRouter key as the repository secret OPENROUTER_API_KEY.
+name: Code review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review
+    # Pull requests from forks get no secrets, so there is no key to run with.
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      review: ${{ steps.agent.outputs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the agent diffs against the base commit
+          persist-credentials: false
+
+      - name: Review the changes
+        id: agent
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          model: anthropic/claude-sonnet-5.5
+          git-read: true
+          max-usd: "0.50"
+          prompt: |
+            Review the changes this pull request makes.
+
+            Use git_read to diff the base commit against the head commit named
+            in the GitHub context below, then read the changed files where you
+            need more context. Look for bugs, security problems, missing error
+            handling and missing tests. Do not comment on style.
+
+            Answer in Markdown: one paragraph that sums up the change, then a
+            list of findings, each with its file and line and a concrete
+            suggestion. If nothing is worth raising, say so in one sentence.
+
+  comment:
+    name: Post the review
+    needs: review
+    if: needs.review.outputs.review != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment on the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REVIEW: ${{ needs.review.outputs.review }}
+        run: |
+          printf '%s\n' "$REVIEW" > "$RUNNER_TEMP/review.md"
+          # Keeps one review comment per pull request, updated on every push.
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" \
+            --body-file "$RUNNER_TEMP/review.md" --edit-last --create-if-none

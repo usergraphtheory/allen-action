@@ -1,0 +1,32 @@
+[package]
+name = "allen-action"
+description = "Runs the Allen agent harness on a GitHub Actions runner with OpenRouter as the model provider."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+allen-agent = { workspace = true }
+allen-harness = { workspace = true }
+allen-model = { workspace = true }
+allen-runtime = { workspace = true }
+allen-store = { workspace = true }
+allen-types = { workspace = true }
+openrouter-mock = { path = "../openrouter-mock" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "time", "sync", "fs", "process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+yaml-rust2 = { workspace = true }

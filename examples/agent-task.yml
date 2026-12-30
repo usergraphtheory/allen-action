@@ -1,0 +1,110 @@
+# Give the agent a task from the Actions tab and get a pull request back.
+#
+# With `tools: coding` the model has a shell on the runner. Treat that job as
+# one that runs code you have not read: its token can only read the repository
+# and it gets no secrets apart from the OpenRouter key. The change leaves that
+# job as a patch. A second job, which never runs a model, commits the patch to
+# a new branch and opens the pull request for a person to review.
+#
+# Setup: add an OpenRouter key as the repository secret OPENROUTER_API_KEY, and
+# under Settings > Actions > General allow GitHub Actions to create pull
+# requests. Pull requests opened with the workflow token do not start other
+# workflows, so run your checks on them by hand or open them with a GitHub App
+# token instead.
+name: Agent task
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: What should the agent do?
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  work:
+    name: Do the task
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.agent.outputs.result }}
+      patch: ${{ steps.changes.outputs.patch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Work on the task
+        id: agent
+        uses: usergraphtheory/allen-action@v0
+        with:
+          openrouter-api-key: ${{ secrets.OPENROUTER_API_KEY }}
+          model: anthropic/claude-sonnet-5.5
+          tools: coding
+          todo: true
+          max-turns: "60"
+          max-usd: "2.00"
+          timeout-minutes: "30"
+          prompt: ${{ inputs.task }}
+          append-system-prompt: |
+            Make the change in the working tree and run the project's tests if
+            it has any. Do not commit, push or open a pull request: a later
+            step does that. Finish with a description of what you changed and
+            why, written as the body of a pull request.
+
+      - name: Collect the changes
+        id: changes
+        run: |
+          git add --all
+          if git diff --cached --quiet; then
+            echo "The agent changed nothing."
+            exit 0
+          fi
+          git diff --cached --stat
+          # A job output holds up to 1 MB: plenty for a change a person can
+          # review. Hand over an artifact instead if yours are larger.
+          patch="$(git diff --cached --binary | gzip -9 | base64 --wrap=0)"
+          if [ "${#patch}" -gt 700000 ]; then
+            echo "::error::The change is too large to hand to the next job as an output."
+            exit 1
+          fi
+          echo "patch=${patch}" >> "$GITHUB_OUTPUT"
+
+  propose:
+    name: Open a pull request
+    needs: work
+    if: needs.work.outputs.patch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Commit the changes and open the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PATCH: ${{ needs.work.outputs.patch }}
+          REPORT: ${{ needs.work.outputs.report }}
+          TASK: ${{ inputs.task }}
+        run: |
+          branch="agent/run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          title="${TASK%%$'\n'*}"
+          title="${title:0:72}"
+
+          git switch --create "$branch"
+          base64 --decode <<<"$PATCH" | gunzip | git apply
+          git add --all
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --message "$title"
+          git push origin "$branch"
+
+          printf '%s\n' "$REPORT" > "$RUNNER_TEMP/report.md"
+          gh pr create --repo "$GITHUB_REPOSITORY" --head "$branch" --base "$GITHUB_REF_NAME" \
+            --title "$title" --body-file "$RUNNER_TEMP/report.md"

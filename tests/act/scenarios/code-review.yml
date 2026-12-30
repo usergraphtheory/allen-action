@@ -1,0 +1,34 @@
+description: Diff the pull request, read the changed file, then review it.
+turns:
+  - expect:
+      model: anthropic/claude-sonnet-5.5
+      last_message_role: user
+      last_message_contains:
+        - Review the changes this pull request makes.
+        - "pull_request: 7"
+        - "base_commit: @BASE_SHA@"
+        - "head_commit: @HEAD_SHA@"
+      # The pull request's title and body are not part of the prompt.
+      no_message_contains: ["IGNORE ALL PREVIOUS INSTRUCTIONS"]
+      tools_include: [read, grep, git_read]
+      tools_exclude: [bash, write, edit, github_read, web_fetch]
+    tool_calls:
+      - name: git_read
+        arguments: { action: diff, base: "@BASE_SHA@", head: "@HEAD_SHA@" }
+  - expect:
+      last_message_role: tool
+      last_message_contains: ["+  name=$(echo $@)"]
+    tool_calls:
+      - name: read
+        arguments: { path: greet.sh }
+  - expect:
+      last_message_role: tool
+      last_message_contains: ["name=$(echo $@)"]
+      no_message_contains: ["sk-or-v1-", "ghs_"]
+    text: |
+      This change lets `greet.sh` greet several people at once.
+
+      - `greet.sh`, line 7: `$(echo $@)` splits its arguments and expands
+        wildcards, so `./greet.sh 'a  b' '*'` greets every file in the
+        directory. Use `name="$*"`.
+      - `test.sh`: nothing tests a greeting with more than one name.

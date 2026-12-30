@@ -1,0 +1,71 @@
+description: >-
+  Add a flag to the script with the coding tools, run the tests, and describe
+  the change. The agent's shell must see neither the key nor a GitHub token.
+turns:
+  - expect:
+      last_message_role: user
+      last_message_contains: ["Add a --shout flag"]
+      system_contains:
+        - "Do not commit, push or open a pull request"
+        - "Run `./test.sh` after you change `greet.sh`."
+      tools_include: [read, write, edit, bash, todo]
+      tools_exclude: [git_read, github_read, web_fetch]
+    tool_calls:
+      - name: todo
+        arguments:
+          items:
+            - { label: Add the flag, status: in_progress }
+            - { label: Run the tests, status: pending }
+      - name: read
+        arguments: { path: greet.sh }
+  - tool_calls:
+      - name: edit
+        arguments:
+          path: greet.sh
+          old_text: |
+            name="${1:-world}"
+            echo "Hello, ${name}!"
+          new_text: |
+            shout=false
+            if [ "${1:-}" = "--shout" ]; then
+              shout=true
+              shift
+            fi
+            name="${1:-world}"
+            greeting="Hello, ${name}!"
+            if [ "${shout}" = true ]; then
+              greeting="${greeting^^}"
+            fi
+            echo "${greeting}"
+      - name: write
+        arguments:
+          path: CHANGELOG.md
+          content: |
+            # Changelog
+
+            - Add `--shout` to greet in capitals.
+  - tool_calls:
+      - name: bash
+        arguments:
+          command: >-
+            ./test.sh && ./greet.sh --shout Ada &&
+            echo "key=${OPENROUTER_API_KEY:-unset} token=${GH_TOKEN:-unset}${GITHUB_TOKEN:-unset}" &&
+            env | sort
+  - expect:
+      last_message_role: tool
+      last_message_contains:
+        - all tests passed
+        - "HELLO, ADA!"
+        - "key=unset token=unsetunset"
+      no_message_contains: ["sk-or-v1-", "ghs_", "ACTIONS_RUNTIME_TOKEN", "INPUT_PROMPT"]
+    tool_calls:
+      - name: todo
+        arguments:
+          items:
+            - { label: Add the flag, status: completed }
+            - { label: Run the tests, status: completed }
+  - text: |
+      Add a `--shout` flag to `greet.sh`.
+
+      With `--shout` the greeting is printed in capitals. The existing tests
+      still pass.

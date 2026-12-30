@@ -1,0 +1,17 @@
+# yamllint .
+extends: default
+
+ignore: |
+  target/
+
+rules:
+  document-start: disable
+  line-length:
+    max: 160
+  # `on:` is a key in every workflow.
+  truthy:
+    check-keys: false
+  braces:
+    max-spaces-inside: 1
+  comments:
+    min-spaces-from-content: 1
