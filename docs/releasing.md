@@ -35,15 +35,16 @@ The workflow then:
 4. packages each binary with `scripts/package.sh` and writes its SHA-256 checksum,
 5. attests the build provenance of each archive,
 6. creates the GitHub release with the archives and checksums, or attaches them to the release that the form made,
-7. moves the major version tag (`v0`) to the new release.
+7. moves the major version tag (`v0`) to the new release,
+8. uses the release as a workflow would, `usergraphtheory/allen-action@v0` with the built-in mock, on five runners. The action may not build from source there, so each run passes only if the archive for that runner downloads, matches its checksum and runs.
 
-The major tag moves last. A workflow that uses `@v0` never sees a version whose binaries are not there yet.
+The major tag moves after the archives are published. A workflow that uses `@v0` never sees a version whose binaries are not there yet. If that last step fails, the release is already out and something is wrong with it.
 
 If a build fails, no archive is published. Fix the problem, delete the tag, and the release if the form made one, and make the tag again. A job that GitHub cancelled because no runner took it needs none of that: re-run the failed jobs.
 
 To check a release before making it, run the workflow by hand: **Actions > Release > Run workflow**, or `gh workflow run release.yml`. That is a dry run. It runs every job but the last, so it tests, builds and packages on all four runners, and publishes nothing.
 
-GitHub is retiring the Ubuntu 22.04 runner images: they are deprecated since 17 September 2026 and are removed on 17 April 2027, announced in [actions/runner-images](https://github.com/actions/runner-images). From then on the Linux builds have to run on a newer image, which raises the glibc the binaries need (2.39 on Ubuntu 24.04). Change the build matrix in `release.yml` and the requirement stated in the README together.
+GitHub is retiring the Ubuntu 22.04 runner images: they are deprecated since 17 September 2026 and are removed on 17 April 2027, announced in [actions/runner-images](https://github.com/actions/runner-images). From then on the Linux builds have to run on a newer image, which raises the glibc the binaries need (2.39 on Ubuntu 24.04). Change the build matrix in `release.yml` and the requirement stated in the README together, and take `ubuntu-22.04` out of the runners of the workflow's last job.
 
 ## Listing on the GitHub Marketplace
 

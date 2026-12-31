@@ -182,3 +182,40 @@ jobs:
           major="${GITHUB_REF_NAME%%.*}"
           git tag --force "$major" "$GITHUB_SHA"
           git push --force origin "refs/tags/${major}"
+
+  # Use the release the way a workflow does: by its major version tag, with
+  # the archive for the runner and its checksum. The built-in mock answers,
+  # so no key is used. The action may not build from source here. `uses`
+  # takes no expression, so the major version is written out: a test keeps
+  # it in step with Cargo.toml.
+  verify:
+    name: Use the release on ${{ matrix.os }}
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-22.04, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the released action
+        id: agent
+        uses: usergraphtheory/allen-action@v0
+        with:
+          mock-scenario: tests/act/scenarios/hello.yml
+          prompt: Say hello.
+          build-from-source: never
+
+      - name: Check that it is this release that ran
+        env:
+          VERSION: ${{ steps.agent.outputs.version }}
+          RESULT: ${{ steps.agent.outputs.result }}
+        run: |
+          test "v${VERSION}" = "$GITHUB_REF_NAME"
+          test "$RESULT" = "Hello from the mock."

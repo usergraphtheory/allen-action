@@ -259,6 +259,14 @@ fn workflows_and_examples_use_only_inputs_and_outputs_that_exist() {
                     }
                     steps_checked += 1;
                     let place = format!("{} (job {job})", file.display());
+                    // The major version tag is the one the release workflow moves.
+                    if let Some(version) = uses.strip_prefix("usergraphtheory/allen-action@") {
+                        assert_eq!(
+                            version,
+                            concat!("v", env!("CARGO_PKG_VERSION_MAJOR")),
+                            "{place} uses the action at another major version"
+                        );
+                    }
                     for name in entries(&step["with"]).keys() {
                         assert!(
                             declared.contains_key(name),
