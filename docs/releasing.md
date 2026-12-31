@@ -14,7 +14,7 @@ One-time repository settings:
 ## Making a release
 
 1. Set `version` in `Cargo.toml` (`[workspace.package]`) and run `cargo check` so that `Cargo.lock` follows.
-2. In `CHANGELOG.md`, rename `[Unreleased]` to the version with today's date, and start a new empty `[Unreleased]`.
+2. In `CHANGELOG.md`, rename `[Unreleased]` to the version with today's date, start a new empty `[Unreleased]`, and add the version to the links at the end of the file.
 3. Open a pull request with those changes. Merge it when CI is green.
 4. Tag the merge commit and push the tag:
 

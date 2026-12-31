@@ -4,7 +4,9 @@ Notable changes to allen-action. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
-The first release will be 0.1.0.
+## [0.1.0] - 2026-12-31
+
+The first release.
 
 ### Added
 
@@ -29,3 +31,6 @@ The first release will be 0.1.0.
 - No automated test calls the live OpenRouter API. The manual `Live check` workflow does.
 - Windows runners are not supported.
 - There is no tool that writes to GitHub, and the agent's shell is not sandboxed. See [docs/security.md](docs/security.md).
+
+[Unreleased]: https://github.com/usergraphtheory/allen-action/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/usergraphtheory/allen-action/releases/tag/v0.1.0
