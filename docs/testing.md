@@ -122,7 +122,7 @@ KEEP=1 tests/act/run.sh     # keep the work directory and all logs
 | `issue-triage` | [`examples/issue-triage.yml`](../examples/issue-triage.yml): a hostile issue; only the label from the allowed list is applied |
 | `agent-task` | [`examples/agent-task.yml`](../examples/agent-task.yml): the agent edits files and runs tests; the second job pushes a branch and opens a pull request |
 
-The examples run as written, with two inputs added so that the action downloads from and talks to the mock. `gh` is replaced by `tests/act/fake-gh`, which records its calls, and `git push` goes to a bare repository on your machine.
+The examples run as written, with two inputs added so that the action downloads from and talks to the mock. `gh` is replaced by `tests/act/fake-gh`, which records its calls, and `git push` goes to a bare repository on your machine. Jobs run as root in their containers, so that repository is made shared (`git init --shared=0666`): what a job pushes can then be removed by the user who runs the script, which in CI is not root.
 
 You need a Linux host with Docker, git, curl, a Rust toolchain and act. CI uses act 0.2.99. The runner image is `ghcr.io/catthehacker/ubuntu:act-latest`; set `ACT_IMAGE` to use another. If you cannot pull images, `sudo tests/act/build-runner-image.sh` builds a small stand-in from the Ubuntu package archive, and `ACT_IMAGE=allen-action/act-runner:noble tests/act/run.sh` uses it. The stand-in is not that image: it has only the tools the tests use, in the versions its Ubuntu release packages. A pass with it does not replace the CI job, which uses the usual image. The `issue-triage` example once passed with the stand-in and failed in CI, where the image's jq refused a filter that the stand-in's jq accepts.
 

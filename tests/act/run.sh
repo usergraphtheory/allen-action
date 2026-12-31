@@ -64,8 +64,10 @@ cleanup() {
   fi
   if [ "${KEEP:-0}" = "1" ]; then
     echo "Work directory kept at ${work}"
-  else
-    rm -rf "${work}"
+  elif ! rm -rf "${work}"; then
+    # Jobs run as root in their containers, and this script often does not.
+    echo "error: ${work} holds files that this user cannot remove" >&2
+    exit 1
   fi
 }
 trap cleanup EXIT
@@ -398,7 +400,9 @@ case_issue-triage() {
 case_agent-task() {
   local dir="${work}/agent-task" act_status=0 origin="${work}/origin/greeter.git"
   new_repository "${dir}"
-  git init --quiet --bare --initial-branch main "${origin}"
+  # The second job pushes here as root from its container. Shared, so that
+  # what the push creates can still be removed by the user who runs this.
+  git init --quiet --bare --shared=0666 --initial-branch main "${origin}"
   git -C "${dir}" remote add origin "${origin}"
   start_mock agent-task "${here}/scenarios/agent-task.yml" --require-all-turns
   install_example agent-task.yml "${dir}"
