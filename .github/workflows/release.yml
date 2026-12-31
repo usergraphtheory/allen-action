@@ -62,7 +62,8 @@ jobs:
       matrix:
         include:
           # Built on the oldest Ubuntu image so the binary also runs on
-          # runners with an older C library.
+          # runners with an older C library. GitHub removes the Ubuntu 22.04
+          # images on 17 April 2027: see docs/releasing.md before that date.
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
           - os: ubuntu-22.04-arm

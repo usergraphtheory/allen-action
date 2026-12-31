@@ -37,6 +37,8 @@ The major tag moves last. A workflow that uses `@v0` never sees a version whose 
 
 If a build fails, nothing is published. Fix the problem, delete the tag, and tag again.
 
+GitHub is retiring the Ubuntu 22.04 runner images: they are deprecated since 17 September 2026 and are removed on 17 April 2027, announced in [actions/runner-images](https://github.com/actions/runner-images). From then on the Linux builds have to run on a newer image, which raises the glibc the binaries need (2.39 on Ubuntu 24.04). Change the build matrix in `release.yml` and the requirement stated in the README together.
+
 ## Verifying a release
 
 Each archive has a checksum next to it and a build provenance attestation that ties it to this repository's release workflow and the tagged commit.
