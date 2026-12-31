@@ -78,7 +78,7 @@ jobs:
           # Whatever the agent answered, only these labels are ever applied.
           allowed='["bug", "enhancement", "question", "documentation"]'
           labels="$(jq --raw-output --argjson allowed "$allowed" '
-            [.labels[]? | strings | select(. as $label | $allowed | index($label))]
+            [.labels[]? | strings | select(. as $name | $allowed | index($name))]
             | unique | join(",")' <<<"$TRIAGE")"
           if [ -n "$labels" ]; then
             gh issue edit "$ISSUE" --repo "$GITHUB_REPOSITORY" --add-label "$labels"

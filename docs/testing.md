@@ -124,7 +124,7 @@ KEEP=1 tests/act/run.sh     # keep the work directory and all logs
 
 The examples run as written, with two inputs added so that the action downloads from and talks to the mock. `gh` is replaced by `tests/act/fake-gh`, which records its calls, and `git push` goes to a bare repository on your machine.
 
-You need a Linux host with Docker, git, curl, a Rust toolchain and act. CI uses act 0.2.99. The runner image is `ghcr.io/catthehacker/ubuntu:act-latest`; set `ACT_IMAGE` to use another. If you cannot pull images, `sudo tests/act/build-runner-image.sh` builds a small stand-in from the Ubuntu package archive, and `ACT_IMAGE=allen-action/act-runner:noble tests/act/run.sh` uses it.
+You need a Linux host with Docker, git, curl, a Rust toolchain and act. CI uses act 0.2.99. The runner image is `ghcr.io/catthehacker/ubuntu:act-latest`; set `ACT_IMAGE` to use another. If you cannot pull images, `sudo tests/act/build-runner-image.sh` builds a small stand-in from the Ubuntu package archive, and `ACT_IMAGE=allen-action/act-runner:noble tests/act/run.sh` uses it. The stand-in is not that image: it has only the tools the tests use, in the versions its Ubuntu release packages. A pass with it does not replace the CI job, which uses the usual image. The `issue-triage` example once passed with the stand-in and failed in CI, where the image's jq refused a filter that the stand-in's jq accepts.
 
 The binary is built on your machine and run in the container, so the image's C library has to be at least as new as your machine's. If it is older, the installer reports that the binary does not run there: use a newer image, or build the stand-in for your own Ubuntu release: `sudo SUITE=<codename> tests/act/build-runner-image.sh` makes `allen-action/act-runner:<codename>`.
 

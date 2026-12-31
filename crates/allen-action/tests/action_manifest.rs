@@ -284,6 +284,89 @@ fn workflows_and_examples_use_only_inputs_and_outputs_that_exist() {
     );
 }
 
+/// The words jq reserves. jq 1.6 refuses a variable named after one of them,
+/// as in `. as $label`; jq 1.7 accepts it.
+const JQ_KEYWORDS: [&str; 17] = [
+    "and", "as", "catch", "def", "elif", "else", "end", "foreach", "if", "import", "include",
+    "label", "module", "or", "reduce", "then", "try",
+];
+
+/// The programs given to jq in a shell script: for each line that runs `jq`,
+/// its first single-quoted argument, which may end on a later line.
+fn jq_programs(script: &str) -> Vec<&str> {
+    let mut programs = Vec::new();
+    let mut line_start = 0;
+    for line in script.split_inclusive('\n') {
+        let command = line.match_indices("jq ").map(|(at, _)| at).find(|&at| {
+            !line[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        });
+        if let Some(at) = command
+            && let Some(quote) = line[at..].find('\'')
+        {
+            let start = line_start + at + quote + 1;
+            if let Some(length) = script[start..].find('\'') {
+                programs.push(&script[start..start + length]);
+            }
+        }
+        line_start += line.len();
+    }
+    programs
+}
+
+/// The variables in a script's jq programs that are named after a jq keyword.
+fn jq_keyword_variables(script: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    for program in jq_programs(script) {
+        for (at, _) in program.match_indices('$') {
+            let rest = &program[at + 1..];
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            if JQ_KEYWORDS.contains(&&rest[..end]) {
+                found.push(&rest[..end]);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn jq_programs_name_no_variable_after_a_keyword() {
+    // The issue-triage example once read like this. It passed where jq was
+    // 1.7 and failed in the runner image that CI uses, whose jq refused it.
+    let refused = "labels=\"$(jq --raw-output --argjson allowed \"$allowed\" '\n  \
+                   [.labels[]? | select(. as $label | $allowed | index($label))]\n  \
+                   | unique' <<<\"$TRIAGE\")\"\nif [ -n \"$labels\" ]; then echo \"$if\"; fi\n";
+    assert_eq!(jq_keyword_variables(refused), ["label", "label"]);
+
+    let root = repository();
+    let mut files = vec![root.join("action.yml")];
+    for directory in ["examples", "tests/act/workflows", ".github/workflows"] {
+        files.extend(yaml_files(directory));
+    }
+    for directory in ["scripts", "tests/act"] {
+        for entry in std::fs::read_dir(root.join(directory)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_file() && path.extension().is_none_or(|ext| ext == "sh") {
+                files.push(path);
+            }
+        }
+    }
+    let mut programs = 0;
+    for file in files {
+        let script = std::fs::read_to_string(&file).unwrap();
+        programs += jq_programs(&script).len();
+        let refused = jq_keyword_variables(&script);
+        assert!(
+            refused.is_empty(),
+            "{}: a jq program names a variable after a jq keyword ({}), which jq 1.6 refuses",
+            file.display(),
+            refused.join(", ")
+        );
+    }
+    assert!(programs >= 3, "only {programs} jq programs were found");
+}
+
 #[test]
 fn the_readme_names_every_input_output_and_stop_reason() {
     let readme = std::fs::read_to_string(repository().join("README.md")).unwrap();
